@@ -1,0 +1,6 @@
+{
+  "name": "Leisa's Cleaning Quotes",
+  "description": "Fast on-site walkthrough quote calculator for solo house cleaners with live flat-rate pricing, add-ons, and one-tap client quote sharing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
