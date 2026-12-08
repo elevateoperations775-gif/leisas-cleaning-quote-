@@ -20,8 +20,10 @@ import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.EventRepeat
-import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Notes
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
@@ -57,6 +59,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -71,7 +74,9 @@ import com.example.ui.theme.SlateCardSurface
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScheduleJobFields(
+fun ClientAndScheduleFields(
+    clientName: String,
+    clientPhone: String,
     jobDate: ScheduleDate,
     startHour: Int,
     startMinute: Int,
@@ -79,6 +84,8 @@ fun ScheduleJobFields(
     entryNotes: String,
     timeWindowLabel: String,
     recurrenceDisplay: String?,
+    onClientNameChange: (String) -> Unit,
+    onClientPhoneChange: (String) -> Unit,
     onDateChange: (ScheduleDate) -> Unit,
     onTimeChange: (Int, Int) -> Unit,
     onAddressChange: (String) -> Unit,
@@ -93,6 +100,32 @@ fun ScheduleJobFields(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        FormOutlinedField(
+            value = clientName,
+            onValueChange = onClientNameChange,
+            label = stringResource(R.string.client_name_label),
+            placeholder = stringResource(R.string.client_name_placeholder),
+            icon = Icons.Outlined.Person,
+            testTag = "client_name_input",
+            imeAction = ImeAction.Next,
+            keyboardType = KeyboardType.Text,
+            onNext = { focusManager.moveFocus(FocusDirection.Down) },
+            onDone = { focusManager.clearFocus() }
+        )
+
+        FormOutlinedField(
+            value = clientPhone,
+            onValueChange = onClientPhoneChange,
+            label = stringResource(R.string.client_phone_label),
+            placeholder = stringResource(R.string.client_phone_placeholder),
+            icon = Icons.Outlined.Phone,
+            testTag = "client_phone_input",
+            imeAction = ImeAction.Next,
+            keyboardType = KeyboardType.Phone,
+            onNext = { focusManager.moveFocus(FocusDirection.Down) },
+            onDone = { focusManager.clearFocus() }
+        )
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -115,7 +148,7 @@ fun ScheduleJobFields(
             )
         }
 
-        // Live calendar block preview chip
+        // Live calendar block preview strip
         Surface(
             shape = RoundedCornerShape(10.dp),
             color = AquaContainer.copy(alpha = 0.65f),
@@ -180,7 +213,7 @@ fun ScheduleJobFields(
             }
         }
 
-        ScheduleTextField(
+        FormOutlinedField(
             value = jobAddress,
             onValueChange = onAddressChange,
             label = stringResource(R.string.client_address_label),
@@ -188,18 +221,23 @@ fun ScheduleJobFields(
             icon = Icons.Outlined.LocationOn,
             testTag = "job_address_input",
             imeAction = ImeAction.Next,
+            keyboardType = KeyboardType.Text,
             onNext = { focusManager.moveFocus(FocusDirection.Down) },
             onDone = { focusManager.clearFocus() }
         )
 
-        ScheduleTextField(
+        FormOutlinedField(
             value = entryNotes,
             onValueChange = onEntryNotesChange,
             label = stringResource(R.string.entry_notes_label),
             placeholder = stringResource(R.string.entry_notes_placeholder),
-            icon = Icons.Outlined.Key,
+            icon = Icons.Outlined.Notes,
             testTag = "entry_notes_input",
             imeAction = ImeAction.Done,
+            keyboardType = KeyboardType.Text,
+            singleLine = false,
+            minLines = 2,
+            maxLines = 4,
             onNext = { focusManager.clearFocus() },
             onDone = { focusManager.clearFocus() }
         )
@@ -376,7 +414,7 @@ private fun PickerFieldCard(
 }
 
 @Composable
-private fun ScheduleTextField(
+private fun FormOutlinedField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,
@@ -384,6 +422,10 @@ private fun ScheduleTextField(
     icon: ImageVector,
     testTag: String,
     imeAction: ImeAction,
+    keyboardType: KeyboardType,
+    singleLine: Boolean = true,
+    minLines: Int = 1,
+    maxLines: Int = 1,
     onNext: () -> Unit,
     onDone: () -> Unit
 ) {
@@ -403,16 +445,14 @@ private fun ScheduleTextField(
             Text(
                 text = placeholder,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
             )
         },
         leadingIcon = {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = ElectricAqua,
                 modifier = Modifier.size(20.dp)
             )
         },
@@ -430,10 +470,13 @@ private fun ScheduleTextField(
                 }
             }
         },
-        singleLine = true,
+        singleLine = singleLine,
+        minLines = minLines,
+        maxLines = maxLines,
         shape = RoundedCornerShape(12.dp),
         keyboardOptions = KeyboardOptions(
-            capitalization = KeyboardCapitalization.Words,
+            capitalization = KeyboardCapitalization.Sentences,
+            keyboardType = keyboardType,
             imeAction = imeAction
         ),
         keyboardActions = KeyboardActions(
@@ -443,11 +486,11 @@ private fun ScheduleTextField(
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = DeepFieldSurface,
             unfocusedContainerColor = DeepFieldSurface,
-            focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-            focusedLabelColor = MaterialTheme.colorScheme.primary,
+            focusedBorderColor = ElectricAqua,
+            unfocusedBorderColor = SlateBorder,
+            focusedLabelColor = ElectricAqua,
             unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            cursorColor = MaterialTheme.colorScheme.primary,
+            cursorColor = ElectricAqua,
             focusedTextColor = MaterialTheme.colorScheme.onSurface,
             unfocusedTextColor = MaterialTheme.colorScheme.onSurface
         )

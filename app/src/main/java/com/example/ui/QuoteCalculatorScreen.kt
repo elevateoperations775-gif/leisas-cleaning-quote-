@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -23,20 +22,39 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.outlined.AddTask
-import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Calculate
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.HomeWork
 import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
@@ -52,46 +70,64 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
+import com.example.data.SavedClientEntity
 import com.example.ui.components.AddonToggleGrid
-import com.example.ui.components.ClientNameInput
+import com.example.ui.components.AppTopHeader
+import com.example.ui.components.BigPriceBanner
+import com.example.ui.components.ChecklistTabContent
+import com.example.ui.components.ClientAndScheduleFields
 import com.example.ui.components.ConditionSelectorRow
+import com.example.ui.components.HelpDialog
 import com.example.ui.components.QuoteBreakdownContent
-import com.example.ui.components.RoomSteppersRow
-import com.example.ui.components.ScheduleJobFields
+import com.example.ui.components.RoomSteppersColumn
+import com.example.ui.components.SavedClientsTabContent
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.ServiceTypeGrid
-import com.example.ui.components.StickyQuoteDock
 import com.example.ui.components.StoriesSelectorRow
-import com.example.ui.components.WalkthroughHeader
+import com.example.ui.theme.AquaContainer
 import com.example.ui.theme.CreditMint
 import com.example.ui.theme.CreditMintContainer
+import com.example.ui.theme.ElectricAqua
+import com.example.ui.theme.ElevatedSlateSurface
 import com.example.ui.theme.ObsidianBackground
+import com.example.ui.theme.OnAquaDark
 import com.example.ui.theme.SlateBorder
 import com.example.ui.theme.SlateCardSurface
 import com.example.ui.theme.SoloCleanQuoteTheme
+import com.example.viewmodel.AppTab
 import com.example.viewmodel.QuoteUiState
 import com.example.viewmodel.QuoteViewModel
+import java.net.URLEncoder
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuoteCalculatorScreen(
-    viewModel: QuoteViewModel = viewModel()
+    viewModel: QuoteViewModel
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val savedClients by viewModel.savedClients.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
     val copiedMessage = stringResource(R.string.copied_snackbar)
+    val copiedSmsMessage = stringResource(R.string.copied_opening_sms_snackbar)
     val openingGcalMessage = stringResource(R.string.opening_gcal_snackbar)
     val gcalErrorMessage = stringResource(R.string.gcal_error_snackbar)
+    val openingMapsMessage = stringResource(R.string.opening_maps_snackbar)
+    val mapsMissingAddressMessage = stringResource(R.string.maps_missing_address_snackbar)
+    val mapsErrorMessage = stringResource(R.string.maps_error_snackbar)
+    val savedClientMessage = stringResource(R.string.saved_client_snackbar)
+    val savedWalkthroughMessage = stringResource(R.string.saved_walkthrough_snackbar)
+    val deletedClientMessage = stringResource(R.string.deleted_client_snackbar)
     val resetMessage = stringResource(R.string.reset_snackbar)
     val shareChooserTitle = stringResource(R.string.share_chooser_title)
 
@@ -105,9 +141,25 @@ fun QuoteCalculatorScreen(
         }
     }
 
-    fun copyClientQuote() {
+    fun copyAndTextClient() {
+        val message = uiState.result.clientMessage
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboard?.setPrimaryClip(ClipData.newPlainText("Cleaning Quote", uiState.result.clientMessage))
+        clipboard?.setPrimaryClip(ClipData.newPlainText("Cleaning Quote", message))
+
+        val phone = uiState.input.clientPhone.trim()
+        if (phone.isNotEmpty()) {
+            val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
+                data = Uri.parse("smsto:${Uri.encode(phone)}")
+                putExtra("sms_body", message)
+            }
+            try {
+                context.startActivity(smsIntent)
+                showFeedback(copiedSmsMessage)
+                return
+            } catch (_: ActivityNotFoundException) {
+                // Fall back to clipboard-only confirmation below
+            }
+        }
         showFeedback(copiedMessage)
     }
 
@@ -150,9 +202,68 @@ fun QuoteCalculatorScreen(
         }
     }
 
+    fun openGoogleMaps(address: String) {
+        val cleanAddress = address.trim()
+        if (cleanAddress.isEmpty()) {
+            showFeedback(mapsMissingAddressMessage)
+            return
+        }
+        val encoded = URLEncoder.encode(cleanAddress, "UTF-8")
+        val geoIntent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$encoded"))
+        try {
+            context.startActivity(geoIntent)
+            showFeedback(openingMapsMessage)
+        } catch (_: ActivityNotFoundException) {
+            try {
+                val webIntent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://www.google.com/maps/search/?api=1&query=$encoded")
+                )
+                context.startActivity(webIntent)
+                showFeedback(openingMapsMessage)
+            } catch (_: ActivityNotFoundException) {
+                showFeedback(mapsErrorMessage)
+            }
+        }
+    }
+
+    fun dialClientPhone(phone: String) {
+        val cleanPhone = phone.trim()
+        if (cleanPhone.isEmpty()) return
+        val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(cleanPhone)}"))
+        try {
+            context.startActivity(dialIntent)
+        } catch (_: ActivityNotFoundException) {
+            // No dialer on device
+        }
+    }
+
+    fun saveJob() {
+        viewModel.saveCurrentJob()
+        showFeedback(
+            if (uiState.result.isWalkthrough) savedWalkthroughMessage else savedClientMessage
+        )
+    }
+
+    fun loadClient(entity: SavedClientEntity) {
+        viewModel.loadSavedClient(entity)
+        showFeedback(context.getString(R.string.loaded_client_snackbar, entity.clientName))
+    }
+
+    fun deleteClient(id: Long) {
+        viewModel.deleteSavedClient(id)
+        showFeedback(deletedClientMessage)
+    }
+
     fun resetQuote() {
         viewModel.resetForm()
         showFeedback(resetMessage)
+    }
+
+    if (uiState.selectedTab != AppTab.QUOTE) {
+        BackHandler {
+            viewModel.selectTab(AppTab.QUOTE)
+        }
     }
 
     BoxWithConstraints(
@@ -183,37 +294,88 @@ fun QuoteCalculatorScreen(
             },
             bottomBar = {
                 if (!isWideLayout) {
-                    StickyQuoteDock(
-                        result = uiState.result,
-                        onCopyClick = ::copyClientQuote,
-                        onShareClick = ::shareClientQuote,
-                        onAddToCalendarClick = ::addToGoogleCalendar,
-                        onBreakdownClick = viewModel::openBreakdownSheet
+                    AppBottomNavBar(
+                        selectedTab = uiState.selectedTab,
+                        savedCount = savedClients.size,
+                        onSelectTab = viewModel::selectTab
                     )
                 }
             }
         ) { innerPadding ->
-            if (isWideLayout) {
-                WideQuoteLayout(
-                    uiState = uiState,
-                    viewModel = viewModel,
-                    onCopyClick = ::copyClientQuote,
-                    onShareClick = ::shareClientQuote,
-                    onAddToCalendarClick = ::addToGoogleCalendar,
-                    onResetClick = ::resetQuote,
-                    contentPadding = innerPadding
-                )
-            } else {
-                CompactQuoteLayout(
-                    uiState = uiState,
-                    viewModel = viewModel,
-                    onResetClick = ::resetQuote,
-                    contentPadding = innerPadding
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (isWideLayout) {
+                    AppSideNavRail(
+                        selectedTab = uiState.selectedTab,
+                        savedCount = savedClients.size,
+                        onSelectTab = viewModel::selectTab
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    AppTopHeader(onHelpClick = viewModel::openHelpDialog)
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .imePadding()
+                            .verticalScroll(rememberScrollState()),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 600.dp)
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .let { if (isWideLayout) it.navigationBarsPadding() else it },
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            when (uiState.selectedTab) {
+                                AppTab.QUOTE -> QuoteAndBookTabContent(
+                                    uiState = uiState,
+                                    viewModel = viewModel,
+                                    onTextClientClick = ::copyAndTextClient,
+                                    onCalendarClick = ::addToGoogleCalendar,
+                                    onDirectionsClick = { openGoogleMaps(uiState.input.jobAddress) },
+                                    onSaveClick = ::saveJob,
+                                    onBreakdownClick = viewModel::openBreakdownSheet,
+                                    onResetClick = ::resetQuote
+                                )
+
+                                AppTab.SAVED -> SavedClientsTabContent(
+                                    clients = savedClients,
+                                    onLoadClient = ::loadClient,
+                                    onDirectionsClick = ::openGoogleMaps,
+                                    onCallClick = ::dialClientPhone,
+                                    onDeleteClient = ::deleteClient
+                                )
+
+                                AppTab.CHECKLIST -> ChecklistTabContent(
+                                    checkedQuestions = uiState.checkedQuestions,
+                                    onToggleQuestion = viewModel::toggleChecklistQuestion,
+                                    onResetChecklist = viewModel::resetChecklist
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(16.dp))
+                        }
+                    }
+                }
             }
         }
 
-        if (!isWideLayout && uiState.showBreakdownSheet) {
+        if (uiState.showHelpDialog) {
+            HelpDialog(onDismiss = viewModel::closeHelpDialog)
+        }
+
+        if (uiState.showBreakdownSheet) {
             BackHandler {
                 viewModel.closeBreakdownSheet()
             }
@@ -236,7 +398,7 @@ fun QuoteCalculatorScreen(
                     QuoteBreakdownContent(
                         result = uiState.result,
                         onCopyClick = {
-                            copyClientQuote()
+                            copyAndTextClient()
                             viewModel.closeBreakdownSheet()
                         },
                         onShareClick = {
@@ -246,8 +408,7 @@ fun QuoteCalculatorScreen(
                         onAddToCalendarClick = {
                             addToGoogleCalendar()
                             viewModel.closeBreakdownSheet()
-                        },
-                        showPriceHero = false
+                        }
                     )
                 }
             }
@@ -256,199 +417,278 @@ fun QuoteCalculatorScreen(
 }
 
 @Composable
-private fun CompactQuoteLayout(
+private fun QuoteAndBookTabContent(
     uiState: QuoteUiState,
     viewModel: QuoteViewModel,
-    onResetClick: () -> Unit,
-    contentPadding: PaddingValues
+    onTextClientClick: () -> Unit,
+    onCalendarClick: () -> Unit,
+    onDirectionsClick: () -> Unit,
+    onSaveClick: () -> Unit,
+    onBreakdownClick: () -> Unit,
+    onResetClick: () -> Unit
 ) {
-    val scrollState = rememberScrollState()
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(contentPadding)
-            .imePadding()
-            .verticalScroll(scrollState)
-    ) {
-        WalkthroughHeader(onResetClick = onResetClick)
+    BigPriceBanner(
+        result = uiState.result,
+        serviceType = uiState.input.serviceType,
+        onTextClientClick = onTextClientClick,
+        onCalendarClick = onCalendarClick,
+        onDirectionsClick = onDirectionsClick,
+        onSaveClick = onSaveClick,
+        onBreakdownClick = onBreakdownClick
+    )
 
-        Box(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            QuoteFormCards(
-                uiState = uiState,
-                viewModel = viewModel,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 600.dp)
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(16.dp))
+    FormCardContainer {
+        SectionHeader(
+            title = stringResource(R.string.step_1_booking),
+            icon = Icons.Outlined.CleaningServices
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        ServiceTypeGrid(
+            selected = uiState.input.serviceType,
+            onSelect = viewModel::selectServiceType
+        )
     }
-}
 
-@Composable
-private fun WideQuoteLayout(
-    uiState: QuoteUiState,
-    viewModel: QuoteViewModel,
-    onCopyClick: () -> Unit,
-    onShareClick: () -> Unit,
-    onAddToCalendarClick: () -> Unit,
-    onResetClick: () -> Unit,
-    contentPadding: PaddingValues
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(contentPadding)
-            .navigationBarsPadding()
-    ) {
-        WalkthroughHeader(onResetClick = onResetClick)
+    FormCardContainer {
+        SectionHeader(
+            title = stringResource(R.string.step_2_client_date),
+            icon = Icons.Outlined.PersonOutline
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        ClientAndScheduleFields(
+            clientName = uiState.input.clientName,
+            clientPhone = uiState.input.clientPhone,
+            jobDate = uiState.input.jobDate,
+            startHour = uiState.input.startHour,
+            startMinute = uiState.input.startMinute,
+            jobAddress = uiState.input.jobAddress,
+            entryNotes = uiState.input.entryNotes,
+            timeWindowLabel = uiState.result.calendarEvent.timeWindowLabel,
+            recurrenceDisplay = uiState.input.serviceType.recurrenceDisplay,
+            onClientNameChange = viewModel::updateClientName,
+            onClientPhoneChange = viewModel::updateClientPhone,
+            onDateChange = viewModel::updateJobDate,
+            onTimeChange = viewModel::updateStartTime,
+            onAddressChange = viewModel::updateJobAddress,
+            onEntryNotesChange = viewModel::updateEntryNotes
+        )
+    }
 
-        Row(
+    FormCardContainer {
+        SectionHeader(
+            title = stringResource(R.string.step_3_house_size),
+            icon = Icons.Outlined.HomeWork
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        RoomSteppersColumn(
+            bedrooms = uiState.input.bedrooms,
+            fullBaths = uiState.input.fullBaths,
+            halfBaths = uiState.input.halfBaths,
+            onAdjustBedrooms = viewModel::adjustBedrooms,
+            onAdjustFullBaths = viewModel::adjustFullBaths,
+            onAdjustHalfBaths = viewModel::adjustHalfBaths
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        StoriesSelectorRow(
+            selected = uiState.input.stories,
+            onSelect = viewModel::selectStories
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        ConditionSelectorRow(
+            selected = uiState.input.condition,
+            onSelect = viewModel::selectCondition
+        )
+    }
+
+    FormCardContainer {
+        SectionHeader(
+            title = stringResource(R.string.step_4_extra_tasks),
+            icon = Icons.Outlined.AddTask
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        AddonToggleGrid(
+            selectedAddons = uiState.input.selectedAddons,
+            onToggleAddon = viewModel::toggleAddon
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        Surface(
+            onClick = onResetClick,
+            shape = RoundedCornerShape(12.dp),
+            color = ElevatedSlateSurface,
+            border = BorderStroke(1.dp, SlateBorder),
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp)
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("clear_start_new_button")
         ) {
-            Column(
-                modifier = Modifier
-                    .weight(1.15f)
-                    .fillMaxHeight()
-                    .imePadding()
-                    .verticalScroll(rememberScrollState())
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
-                QuoteFormCards(
-                    uiState = uiState,
-                    viewModel = viewModel,
-                    modifier = Modifier.fillMaxWidth()
+                Icon(
+                    imageVector = Icons.Outlined.Refresh,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(18.dp)
                 )
-                Spacer(modifier = Modifier.height(20.dp))
-            }
-
-            Surface(
-                modifier = Modifier
-                    .weight(0.85f)
-                    .fillMaxHeight(),
-                shape = RoundedCornerShape(18.dp),
-                color = SlateCardSurface,
-                border = BorderStroke(1.dp, SlateBorder)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(18.dp)
-                ) {
-                    QuoteBreakdownContent(
-                        result = uiState.result,
-                        onCopyClick = onCopyClick,
-                        onShareClick = onShareClick,
-                        onAddToCalendarClick = onAddToCalendarClick,
-                        onResetClick = onResetClick,
-                        showPriceHero = true
-                    )
-                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.clear_start_new_button),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     }
 }
 
 @Composable
-private fun QuoteFormCards(
-    uiState: QuoteUiState,
-    viewModel: QuoteViewModel,
-    modifier: Modifier = Modifier
+private fun AppBottomNavBar(
+    selectedTab: AppTab,
+    savedCount: Int,
+    onSelectTab: (AppTab) -> Unit
 ) {
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+    NavigationBar(
+        containerColor = SlateCardSurface,
+        contentColor = ElectricAqua,
+        windowInsets = WindowInsets.navigationBars
     ) {
-        FormCardContainer {
-            SectionHeader(
-                title = stringResource(R.string.section_client_service),
-                icon = Icons.Outlined.PersonOutline
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-            ClientNameInput(
-                value = uiState.input.clientName,
-                onValueChange = viewModel::updateClientName
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = stringResource(R.string.service_type_label),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            ServiceTypeGrid(
-                selected = uiState.input.serviceType,
-                onSelect = viewModel::selectServiceType
-            )
-        }
-
-        FormCardContainer {
-            SectionHeader(
-                title = stringResource(R.string.section_home_layout),
-                icon = Icons.Outlined.HomeWork
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-            RoomSteppersRow(
-                bedrooms = uiState.input.bedrooms,
-                fullBaths = uiState.input.fullBaths,
-                halfBaths = uiState.input.halfBaths,
-                onAdjustBedrooms = viewModel::adjustBedrooms,
-                onAdjustFullBaths = viewModel::adjustFullBaths,
-                onAdjustHalfBaths = viewModel::adjustHalfBaths
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            StoriesSelectorRow(
-                selected = uiState.input.stories,
-                onSelect = viewModel::selectStories
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            ConditionSelectorRow(
-                selected = uiState.input.condition,
-                onSelect = viewModel::selectCondition
-            )
-        }
-
-        FormCardContainer {
-            SectionHeader(
-                title = stringResource(R.string.section_addons),
-                icon = Icons.Outlined.AddTask
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            AddonToggleGrid(
-                selectedAddons = uiState.input.selectedAddons,
-                onToggleAddon = viewModel::toggleAddon
-            )
-        }
-
-        FormCardContainer {
-            SectionHeader(
-                title = stringResource(R.string.section_schedule_job),
-                icon = Icons.Outlined.CalendarMonth
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-            ScheduleJobFields(
-                jobDate = uiState.input.jobDate,
-                startHour = uiState.input.startHour,
-                startMinute = uiState.input.startMinute,
-                jobAddress = uiState.input.jobAddress,
-                entryNotes = uiState.input.entryNotes,
-                timeWindowLabel = uiState.result.calendarEvent.timeWindowLabel,
-                recurrenceDisplay = uiState.input.serviceType.recurrenceDisplay,
-                onDateChange = viewModel::updateJobDate,
-                onTimeChange = viewModel::updateStartTime,
-                onAddressChange = viewModel::updateJobAddress,
-                onEntryNotesChange = viewModel::updateEntryNotes
-            )
-        }
+        NavigationBarItem(
+            selected = selectedTab == AppTab.QUOTE,
+            onClick = { onSelectTab(AppTab.QUOTE) },
+            icon = {
+                Icon(
+                    imageVector = if (selectedTab == AppTab.QUOTE) Icons.Filled.Calculate else Icons.Outlined.Calculate,
+                    contentDescription = stringResource(R.string.tab_quote_book)
+                )
+            },
+            label = { Text(stringResource(R.string.tab_quote_book)) },
+            colors = navBarItemColors(),
+            modifier = Modifier.testTag("nav_tab_quote")
+        )
+        NavigationBarItem(
+            selected = selectedTab == AppTab.SAVED,
+            onClick = { onSelectTab(AppTab.SAVED) },
+            icon = {
+                BadgedBox(
+                    badge = {
+                        if (savedCount > 0) {
+                            Badge(
+                                containerColor = ElectricAqua,
+                                contentColor = OnAquaDark
+                            ) {
+                                Text(savedCount.toString())
+                            }
+                        }
+                    }
+                ) {
+                    Icon(
+                        imageVector = if (selectedTab == AppTab.SAVED) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        contentDescription = stringResource(R.string.tab_saved_clients)
+                    )
+                }
+            },
+            label = { Text(stringResource(R.string.tab_saved_clients)) },
+            colors = navBarItemColors(),
+            modifier = Modifier.testTag("nav_tab_saved")
+        )
+        NavigationBarItem(
+            selected = selectedTab == AppTab.CHECKLIST,
+            onClick = { onSelectTab(AppTab.CHECKLIST) },
+            icon = {
+                Icon(
+                    imageVector = if (selectedTab == AppTab.CHECKLIST) Icons.Filled.Checklist else Icons.Outlined.Checklist,
+                    contentDescription = stringResource(R.string.tab_checklist)
+                )
+            },
+            label = { Text(stringResource(R.string.tab_checklist)) },
+            colors = navBarItemColors(),
+            modifier = Modifier.testTag("nav_tab_checklist")
+        )
     }
 }
+
+@Composable
+private fun AppSideNavRail(
+    selectedTab: AppTab,
+    savedCount: Int,
+    onSelectTab: (AppTab) -> Unit
+) {
+    NavigationRail(
+        containerColor = SlateCardSurface,
+        contentColor = ElectricAqua
+    ) {
+        Spacer(modifier = Modifier.height(16.dp))
+        NavigationRailItem(
+            selected = selectedTab == AppTab.QUOTE,
+            onClick = { onSelectTab(AppTab.QUOTE) },
+            icon = {
+                Icon(
+                    imageVector = if (selectedTab == AppTab.QUOTE) Icons.Filled.Calculate else Icons.Outlined.Calculate,
+                    contentDescription = stringResource(R.string.tab_quote_book)
+                )
+            },
+            label = { Text(stringResource(R.string.tab_quote_book)) },
+            colors = navRailItemColors(),
+            modifier = Modifier.testTag("nav_tab_quote")
+        )
+        NavigationRailItem(
+            selected = selectedTab == AppTab.SAVED,
+            onClick = { onSelectTab(AppTab.SAVED) },
+            icon = {
+                BadgedBox(
+                    badge = {
+                        if (savedCount > 0) {
+                            Badge(containerColor = ElectricAqua, contentColor = OnAquaDark) {
+                                Text(savedCount.toString())
+                            }
+                        }
+                    }
+                ) {
+                    Icon(
+                        imageVector = if (selectedTab == AppTab.SAVED) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        contentDescription = stringResource(R.string.tab_saved_clients)
+                    )
+                }
+            },
+            label = { Text(stringResource(R.string.tab_saved_clients)) },
+            colors = navRailItemColors(),
+            modifier = Modifier.testTag("nav_tab_saved")
+        )
+        NavigationRailItem(
+            selected = selectedTab == AppTab.CHECKLIST,
+            onClick = { onSelectTab(AppTab.CHECKLIST) },
+            icon = {
+                Icon(
+                    imageVector = if (selectedTab == AppTab.CHECKLIST) Icons.Filled.Checklist else Icons.Outlined.Checklist,
+                    contentDescription = stringResource(R.string.tab_checklist)
+                )
+            },
+            label = { Text(stringResource(R.string.tab_checklist)) },
+            colors = navRailItemColors(),
+            modifier = Modifier.testTag("nav_tab_checklist")
+        )
+    }
+}
+
+@Composable
+private fun navBarItemColors() = NavigationBarItemDefaults.colors(
+    selectedIconColor = ElectricAqua,
+    selectedTextColor = ElectricAqua,
+    indicatorColor = AquaContainer,
+    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+)
+
+@Composable
+private fun navRailItemColors() = NavigationRailItemDefaults.colors(
+    selectedIconColor = ElectricAqua,
+    selectedTextColor = ElectricAqua,
+    indicatorColor = AquaContainer,
+    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+)
 
 @Composable
 private fun FormCardContainer(
@@ -473,7 +713,7 @@ private fun FormCardContainer(
 
 @Preview(showBackground = true, widthDp = 412, heightDp = 915)
 @Composable
-private fun QuoteCalculatorPhonePreview() {
+private fun LeisaQuotePhonePreview() {
     SoloCleanQuoteTheme {
         QuoteCalculatorScreen(viewModel = remember { QuoteViewModel() })
     }
@@ -481,7 +721,7 @@ private fun QuoteCalculatorPhonePreview() {
 
 @Preview(showBackground = true, widthDp = 840, heightDp = 640)
 @Composable
-private fun QuoteCalculatorTabletPreview() {
+private fun LeisaQuoteTabletPreview() {
     SoloCleanQuoteTheme {
         QuoteCalculatorScreen(viewModel = remember { QuoteViewModel() })
     }

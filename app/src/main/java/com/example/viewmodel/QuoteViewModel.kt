@@ -1,6 +1,13 @@
 package com.example.viewmodel
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.InMemorySavedClientRepository
+import com.example.data.SavedClientEntity
+import com.example.data.SavedClientRepository
 import com.example.model.ConditionOption
 import com.example.model.QuoteAddon
 import com.example.model.QuoteCalculator
@@ -10,23 +17,60 @@ import com.example.model.ScheduleDate
 import com.example.model.ServiceType
 import com.example.model.StoriesOption
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class AppTab {
+    QUOTE,
+    SAVED,
+    CHECKLIST
+}
 
 data class QuoteUiState(
     val input: QuoteInput = QuoteInput(),
     val result: QuoteResult = QuoteCalculator.calculate(QuoteInput()),
-    val showBreakdownSheet: Boolean = false
+    val selectedTab: AppTab = AppTab.QUOTE,
+    val checkedQuestions: Set<Int> = emptySet(),
+    val showBreakdownSheet: Boolean = false,
+    val showHelpDialog: Boolean = false
 )
 
-class QuoteViewModel : ViewModel() {
+class QuoteViewModel(
+    private val repository: SavedClientRepository = InMemorySavedClientRepository()
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(QuoteUiState())
     val uiState: StateFlow<QuoteUiState> = _uiState.asStateFlow()
 
+    val savedClients: StateFlow<List<SavedClientEntity>> = repository.savedClients
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    fun selectTab(tab: AppTab) {
+        _uiState.update { it.copy(selectedTab = tab) }
+    }
+
+    fun openHelpDialog() {
+        _uiState.update { it.copy(showHelpDialog = true) }
+    }
+
+    fun closeHelpDialog() {
+        _uiState.update { it.copy(showHelpDialog = false) }
+    }
+
     fun updateClientName(name: String) {
         updateInput { it.copy(clientName = name) }
+    }
+
+    fun updateClientPhone(phone: String) {
+        updateInput { it.copy(clientPhone = phone) }
     }
 
     fun selectServiceType(serviceType: ServiceType) {
@@ -111,13 +155,59 @@ class QuoteViewModel : ViewModel() {
         _uiState.update { it.copy(showBreakdownSheet = false) }
     }
 
+    fun saveCurrentJob() {
+        val current = _uiState.value
+        val entity = SavedClientEntity.fromInputAndResult(
+            input = current.input,
+            result = current.result
+        )
+        viewModelScope.launch {
+            repository.saveClient(entity)
+        }
+    }
+
+    fun loadSavedClient(entity: SavedClientEntity) {
+        val loadedInput = entity.toQuoteInput()
+        _uiState.update { current ->
+            current.copy(
+                input = loadedInput,
+                result = QuoteCalculator.calculate(loadedInput),
+                selectedTab = AppTab.QUOTE,
+                showBreakdownSheet = false
+            )
+        }
+    }
+
+    fun deleteSavedClient(id: Long) {
+        viewModelScope.launch {
+            repository.deleteClient(id)
+        }
+    }
+
+    fun toggleChecklistQuestion(index: Int) {
+        _uiState.update { current ->
+            val updated = if (index in current.checkedQuestions) {
+                current.checkedQuestions - index
+            } else {
+                current.checkedQuestions + index
+            }
+            current.copy(checkedQuestions = updated)
+        }
+    }
+
+    fun resetChecklist() {
+        _uiState.update { it.copy(checkedQuestions = emptySet()) }
+    }
+
     fun resetForm() {
         val defaultInput = QuoteInput(jobDate = ScheduleDate.tomorrow())
-        _uiState.value = QuoteUiState(
-            input = defaultInput,
-            result = QuoteCalculator.calculate(defaultInput),
-            showBreakdownSheet = false
-        )
+        _uiState.update { current ->
+            current.copy(
+                input = defaultInput,
+                result = QuoteCalculator.calculate(defaultInput),
+                showBreakdownSheet = false
+            )
+        }
     }
 
     private fun updateInput(transform: (QuoteInput) -> QuoteInput) {
@@ -128,5 +218,14 @@ class QuoteViewModel : ViewModel() {
                 result = QuoteCalculator.calculate(nextInput)
             )
         }
+    }
+
+    companion object {
+        fun provideFactory(repository: SavedClientRepository): ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer {
+                    QuoteViewModel(repository)
+                }
+            }
     }
 }

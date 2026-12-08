@@ -10,18 +10,67 @@ import kotlin.math.roundToInt
 
 enum class ServiceType(
     val shortLabel: String,
+    val subLabel: String,
     val quoteLabel: String,
     val multiplier: Double,
-    val multiplierBadge: String,
     val rrule: String?,
-    val recurrenceDisplay: String?
+    val recurrenceDisplay: String?,
+    val isWalkthrough: Boolean = false
 ) {
-    WEEKLY("Weekly", "Weekly Maintenance", 1.00, "1.0x", "FREQ=WEEKLY", "Repeats Weekly"),
-    BIWEEKLY("Bi-Weekly", "Bi-Weekly Maintenance", 1.10, "1.1x", "FREQ=WEEKLY;INTERVAL=2", "Repeats Bi-Weekly"),
-    MONTHLY("Monthly", "Monthly Maintenance", 1.25, "1.25x", "FREQ=MONTHLY", "Repeats Monthly"),
-    ONE_TIME("One-Time", "One-Time Standard Clean", 1.35, "1.35x", null, null),
-    DEEP("Deep Clean", "First-Time Deep Clean", 1.80, "1.8x", null, null),
-    MOVE("Move-In / Out", "Move-In / Move-Out Clean", 2.00, "2.0x", null, null)
+    WALKTHROUGH(
+        shortLabel = "1-Hr Walkthrough",
+        subLabel = "(Free Meeting)",
+        quoteLabel = "1-Hour Walkthrough",
+        multiplier = 0.0,
+        rrule = null,
+        recurrenceDisplay = null,
+        isWalkthrough = true
+    ),
+    BIWEEKLY(
+        shortLabel = "Bi-Weekly Clean",
+        subLabel = "(Every 2 Weeks)",
+        quoteLabel = "Bi-Weekly Cleaning",
+        multiplier = 1.10,
+        rrule = "FREQ=WEEKLY;INTERVAL=2",
+        recurrenceDisplay = "Repeats Bi-Weekly"
+    ),
+    DEEP(
+        shortLabel = "First-Time Deep",
+        subLabel = "(Heavy Scrub)",
+        quoteLabel = "First-Time Deep Clean",
+        multiplier = 1.80,
+        rrule = null,
+        recurrenceDisplay = null
+    ),
+    WEEKLY(
+        shortLabel = "Weekly Clean",
+        subLabel = "(Every Week)",
+        quoteLabel = "Weekly Cleaning",
+        multiplier = 1.00,
+        rrule = "FREQ=WEEKLY",
+        recurrenceDisplay = "Repeats Weekly"
+    ),
+    MONTHLY(
+        shortLabel = "Monthly Clean",
+        subLabel = "(Once a Month)",
+        quoteLabel = "Monthly Cleaning",
+        multiplier = 1.25,
+        rrule = "FREQ=MONTHLY",
+        recurrenceDisplay = "Repeats Monthly"
+    ),
+    MOVE(
+        shortLabel = "Move-In / Out",
+        subLabel = "(Empty House)",
+        quoteLabel = "Move-In / Move-Out Clean",
+        multiplier = 2.00,
+        rrule = null,
+        recurrenceDisplay = null
+    );
+
+    companion object {
+        fun fromNameSafe(name: String): ServiceType =
+            entries.firstOrNull { it.name == name } ?: BIWEEKLY
+    }
 }
 
 enum class StoriesOption(
@@ -30,9 +79,13 @@ enum class StoriesOption(
     val feeLabel: String,
     val fee: Int
 ) {
-    ONE_STORY(1, "1-Story", "$0 buffer", 0),
-    TWO_STORY(2, "2-Story", "+$20 buffer", 20),
-    THREE_STORY(3, "3-Story / Split", "+$35 buffer", 35)
+    ONE_STORY(1, "1 Floor", "$0", 0),
+    TWO_STORY(2, "2 Floors", "+$20", 20);
+
+    companion object {
+        fun fromCountSafe(count: Int): StoriesOption =
+            entries.firstOrNull { it.storiesCount == count } ?: TWO_STORY
+    }
 }
 
 enum class ConditionOption(
@@ -41,9 +94,14 @@ enum class ConditionOption(
     val feeLabel: String,
     val fee: Int
 ) {
-    LIGHT("Light / Well-Maintained", "Light", "+$0", 0),
-    MODERATE("Moderate Buildup", "Moderate", "+$25", 25),
-    HEAVY("Heavy Buildup / Clutter", "Heavy", "+$55", 55)
+    LIGHT("Normal", "Normal", "$0", 0),
+    MODERATE("Extra Dirty", "Extra Dirty", "+$25", 25),
+    HEAVY("Very Heavy", "Very Heavy", "+$55", 55);
+
+    companion object {
+        fun fromNameSafe(name: String): ConditionOption =
+            entries.firstOrNull { it.name == name } ?: LIGHT
+    }
 }
 
 enum class QuoteAddon(
@@ -55,18 +113,27 @@ enum class QuoteAddon(
     FRIDGE("Inside Fridge", "Inside Fridge", 45),
     OVEN("Inside Oven", "Inside Oven", 50),
     CABINETS("Inside Cabinets", "Inside Cabinets", 60),
-    WINDOWS("Int. Windows", "Interior Windows", 75),
-    BASEBOARDS("Baseboard Wipe", "Baseboard Hand-Wipe", 45),
+    WINDOWS("Inside Windows", "Inside Windows", 75),
+    BASEBOARDS("Baseboards", "Baseboards", 45),
     PETS("Heavy Pet Hair", "Heavy Pet Hair", 30),
-    TRAVEL("Out-of-Area Trip", "Out-of-Area Travel", 20),
-    CLIENT_SUPPLIES("Client Supplies", "Use Client Supplies", -15, isCredit = true);
+    TRAVEL("Far Drive", "Far Drive", 20),
+    CLIENT_SUPPLIES("Use Their Supplies", "Use Their Supplies", -15, isCredit = true);
 
     val formattedPrice: String
         get() = if (amount >= 0) "+$$amount" else "-$${-amount}"
+
+    companion object {
+        fun fromCsv(csv: String): Set<QuoteAddon> {
+            if (csv.isBlank()) return emptySet()
+            return csv.split(",")
+                .mapNotNull { token -> entries.firstOrNull { it.name == token.trim() } }
+                .toSet()
+        }
+    }
 }
 
 /**
- * Simple API-24-compatible local date holder (month is 1..12).
+ * API-24-compatible local date holder (month is 1..12).
  */
 data class ScheduleDate(
     val year: Int,
@@ -91,6 +158,9 @@ data class ScheduleDate(
         return "$dayName, $monthName $dayOfMonth"
     }
 
+    fun toIsoString(): String =
+        String.format(Locale.US, "%04d-%02d-%02d", year, month, dayOfMonth)
+
     companion object {
         fun tomorrow(): ScheduleDate {
             val cal = Calendar.getInstance().apply {
@@ -113,11 +183,25 @@ data class ScheduleDate(
                 dayOfMonth = cal.get(Calendar.DAY_OF_MONTH)
             )
         }
+
+        fun fromIsoString(iso: String): ScheduleDate {
+            val parts = iso.split("-")
+            if (parts.size == 3) {
+                val y = parts[0].toIntOrNull()
+                val m = parts[1].toIntOrNull()
+                val d = parts[2].toIntOrNull()
+                if (y != null && m != null && d != null && m in 1..12 && d in 1..31) {
+                    return ScheduleDate(y, m, d)
+                }
+            }
+            return tomorrow()
+        }
     }
 }
 
 data class QuoteInput(
     val clientName: String = "",
+    val clientPhone: String = "",
     val serviceType: ServiceType = ServiceType.BIWEEKLY,
     val bedrooms: Int = 3,
     val fullBaths: Int = 2,
@@ -152,6 +236,7 @@ data class CalendarEventSpec(
 )
 
 data class QuoteResult(
+    val isWalkthrough: Boolean,
     val baseCore: Int,
     val scaledBase: Double,
     val stairFee: Int,
@@ -167,13 +252,24 @@ data class QuoteResult(
     val calendarEvent: CalendarEventSpec
 )
 
+object WalkthroughChecklistDefaults {
+    val questions: List<String> = listOf(
+        "How many bedrooms and bathrooms need cleaning?",
+        "Are any rooms off-limits or skipped?",
+        "Do you have pets? Any doors that must stay shut?",
+        "Any stone counters or wood floors needing special cleaner?",
+        "What are your top 2 priorities for the house?",
+        "How will I get in? (Lockbox, garage code, or someone home?)"
+    )
+}
+
 object QuoteCalculator {
     const val MIN_BEDROOMS = 0
     const val MAX_BEDROOMS = 10
     const val MIN_FULL_BATHS = 0
     const val MAX_FULL_BATHS = 10
     const val MIN_HALF_BATHS = 0
-    const val MAX_HALF_BATHS = 6
+    const val MAX_HALF_BATHS = 10
 
     private const val CORE_FLAT_BASE = 75
     private const val PER_BEDROOM = 12
@@ -197,12 +293,50 @@ object QuoteCalculator {
             (fullBaths * PER_FULL_BATH) +
             (halfBaths * PER_HALF_BATH)
 
-        val scaledBase = baseCore * clampedInput.serviceType.multiplier
         val stairFee = clampedInput.stories.fee
         val conditionFee = clampedInput.condition.fee
         val addonsNet = clampedInput.selectedAddons.sumOf { it.amount }
-        val totalAdjustments = conditionFee + stairFee + addonsNet
+        val biweeklyBallpark = (((baseCore * ServiceType.BIWEEKLY.multiplier) + stairFee) / 5.0).roundToInt() * 5
 
+        if (clampedInput.serviceType.isWalkthrough) {
+            val message = buildWalkthroughMessage(clampedInput)
+            val calendarEvent = buildCalendarEvent(
+                input = clampedInput,
+                total = 0,
+                estimatedHours = 1.0,
+                ongoingBiweekly = biweeklyBallpark
+            )
+            return QuoteResult(
+                isWalkthrough = true,
+                baseCore = baseCore,
+                scaledBase = 0.0,
+                stairFee = stairFee,
+                conditionFee = conditionFee,
+                addonsTotal = addonsNet,
+                total = 0,
+                estimatedHours = 1.0,
+                effectiveHourlyRate = 0,
+                ongoingBiweekly = biweeklyBallpark,
+                showOngoingBiweekly = true,
+                clientMessage = message,
+                breakdownLines = listOf(
+                    QuoteBreakdownLine(
+                        label = "1-Hour Walkthrough Meeting",
+                        detail = "Free on-site estimate (blocks 1 hr)",
+                        amount = 0
+                    ),
+                    QuoteBreakdownLine(
+                        label = "Bi-Weekly Ballpark Reference",
+                        detail = "$beds bed / ${formatBathShort(fullBaths, halfBaths)}, ${clampedInput.stories.title}",
+                        amount = biweeklyBallpark
+                    )
+                ),
+                calendarEvent = calendarEvent
+            )
+        }
+
+        val scaledBase = baseCore * clampedInput.serviceType.multiplier
+        val totalAdjustments = conditionFee + stairFee + addonsNet
         val rawSum = scaledBase + totalAdjustments
         val roundedTotal = ((rawSum / 5.0).roundToInt()) * 5
         val total = max(MINIMUM_QUOTE, roundedTotal)
@@ -217,16 +351,13 @@ object QuoteCalculator {
         val recurringPets = if (QuoteAddon.PETS in clampedInput.selectedAddons) QuoteAddon.PETS.amount else 0
         val recurringTravel = if (QuoteAddon.TRAVEL in clampedInput.selectedAddons) QuoteAddon.TRAVEL.amount else 0
         val recurringSupplies = if (QuoteAddon.CLIENT_SUPPLIES in clampedInput.selectedAddons) QuoteAddon.CLIENT_SUPPLIES.amount else 0
-
         val ongoingBiweeklyRaw = (baseCore * ServiceType.BIWEEKLY.multiplier) +
             stairFee +
             recurringPets +
             recurringTravel +
             recurringSupplies
         val ongoingBiweekly = ((ongoingBiweeklyRaw / 5.0).roundToInt()) * 5
-
-        val showOngoingBiweekly = clampedInput.serviceType == ServiceType.DEEP ||
-            clampedInput.serviceType == ServiceType.ONE_TIME
+        val showOngoingBiweekly = clampedInput.serviceType == ServiceType.DEEP
 
         val breakdownLines = buildList {
             val bathSummary = if (halfBaths > 0) "$fullBaths full, $halfBaths half bath" else "$fullBaths full bath"
@@ -241,7 +372,7 @@ object QuoteCalculator {
             if (multiplierDelta != 0) {
                 add(
                     QuoteBreakdownLine(
-                        label = "${clampedInput.serviceType.quoteLabel} (${clampedInput.serviceType.multiplierBadge})",
+                        label = clampedInput.serviceType.quoteLabel,
                         detail = "Service scope adjustment",
                         amount = multiplierDelta
                     )
@@ -251,7 +382,7 @@ object QuoteCalculator {
                 add(
                     QuoteBreakdownLine(
                         label = "${clampedInput.stories.title} Buffer",
-                        detail = "Stair & multi-level carry",
+                        detail = "Multi-level stairs",
                         amount = stairFee
                     )
                 )
@@ -260,7 +391,7 @@ object QuoteCalculator {
                 add(
                     QuoteBreakdownLine(
                         label = clampedInput.condition.title,
-                        detail = "Extra detail & buildup",
+                        detail = "Extra buildup & detail",
                         amount = conditionFee
                     )
                 )
@@ -269,7 +400,7 @@ object QuoteCalculator {
                 add(
                     QuoteBreakdownLine(
                         label = addon.label,
-                        detail = if (addon.isCredit) "Supply discount" else "Selected add-on",
+                        detail = if (addon.isCredit) "Supply discount" else "Selected extra task",
                         amount = addon.amount,
                         isCredit = addon.isCredit
                     )
@@ -277,7 +408,7 @@ object QuoteCalculator {
             }
         }
 
-        val clientMessage = buildClientMessage(
+        val clientMessage = buildCleaningMessage(
             input = clampedInput,
             total = total,
             ongoingBiweekly = ongoingBiweekly
@@ -291,6 +422,7 @@ object QuoteCalculator {
         )
 
         return QuoteResult(
+            isWalkthrough = false,
             baseCore = baseCore,
             scaledBase = scaledBase,
             stairFee = stairFee,
@@ -317,26 +449,39 @@ object QuoteCalculator {
         return String.format(Locale.US, "%d:%02d %s", hour12, minute, period)
     }
 
-    private fun buildClientMessage(
+    fun formatBathShort(fullBaths: Int, halfBaths: Int): String = when {
+        halfBaths == 1 -> "$fullBaths.5 bath"
+        halfBaths > 1 -> "$fullBaths full / $halfBaths half bath"
+        else -> "$fullBaths bath"
+    }
+
+    private fun buildWalkthroughMessage(input: QuoteInput): String {
+        val trimmedName = input.clientName.trim()
+        val greeting = if (trimmedName.isNotEmpty()) "Hi $trimmedName! " else "Hi! "
+        val dateText = input.jobDate.formatDisplay()
+        val timeText = formatTime12Hour(input.startHour, input.startMinute)
+        val addressPart = input.jobAddress.trim().let { addr ->
+            if (addr.isNotEmpty()) " at $addr" else ""
+        }
+        return "${greeting}Just confirming our free 1-hour house cleaning walkthrough on $dateText at $timeText$addressPart. Looking forward to meeting you—let me know if anything comes up!"
+    }
+
+    private fun buildCleaningMessage(
         input: QuoteInput,
         total: Int,
         ongoingBiweekly: Int
     ): String {
         val trimmedName = input.clientName.trim()
         val greeting = if (trimmedName.isNotEmpty()) "Hi $trimmedName! " else "Hi! "
-        val bathText = when {
-            input.halfBaths == 1 -> "${input.fullBaths}.5 bath"
-            input.halfBaths > 1 -> "${input.fullBaths} full / ${input.halfBaths} half bath"
-            else -> "${input.fullBaths} bath"
-        }
+        val bathText = formatBathShort(input.fullBaths, input.halfBaths)
 
         val sb = StringBuilder()
         sb.append(
-            "${greeting}Based on a ${input.stories.storiesCount}-story, ${input.bedrooms} bed / $bathText home, " +
+            "${greeting}Based on a ${input.stories.storiesCount}-floor, ${input.bedrooms} bed / $bathText home, " +
                 "your estimated flat rate for a ${input.serviceType.quoteLabel} is $$total (all supplies & equipment included)."
         )
         if (input.serviceType == ServiceType.DEEP) {
-            sb.append(" After the initial deep clean, ongoing bi-weekly maintenance would be $$ongoingBiweekly/visit.")
+            sb.append(" After the initial deep clean, ongoing bi-weekly cleaning would be $$ongoingBiweekly/visit.")
         }
         sb.append(" Let me know if you'd like to lock in a date!")
         return sb.toString()
@@ -349,6 +494,7 @@ object QuoteCalculator {
         ongoingBiweekly: Int
     ): CalendarEventSpec {
         val clientName = input.clientName.trim().ifEmpty { "Client" }
+        val phone = input.clientPhone.trim()
         val address = input.jobAddress.trim()
         val entryNotes = input.entryNotes.trim()
 
@@ -363,13 +509,20 @@ object QuoteCalculator {
                 0
             )
         }
-        // Round duration up to nearest 30 minutes for clean calendar blocking
-        val durationMins = ceil((estimatedHours * 60.0) / 30.0).toInt() * 30
+        val durationMins = if (input.serviceType.isWalkthrough) {
+            60
+        } else {
+            ceil((estimatedHours * 60.0) / 30.0).toInt() * 30
+        }
         val endCal = (startCal.clone() as Calendar).apply {
             add(Calendar.MINUTE, durationMins)
         }
 
-        val title = "House Cleaning: $clientName ($$total - ${input.serviceType.quoteLabel})"
+        val title = if (input.serviceType.isWalkthrough) {
+            "Walkthrough: $clientName (FREE 1-Hr Meeting)"
+        } else {
+            "House Cleaning: $clientName ($$total - ${input.serviceType.quoteLabel})"
+        }
         val bathText = when {
             input.halfBaths == 1 -> "${input.fullBaths}.5 Bath"
             input.halfBaths > 1 -> "${input.fullBaths} Full / ${input.halfBaths} Half Bath"
@@ -382,14 +535,21 @@ object QuoteCalculator {
 
         val detailsLines = buildList {
             add("Client: $clientName")
+            if (phone.isNotEmpty()) {
+                add("Phone: $phone")
+            }
             add("Service: ${input.serviceType.quoteLabel}")
-            add("Quoted Rate: $$total (Est. $hoursDisplay hrs)")
-            add("Home Specs: ${input.stories.storiesCount}-Story, ${input.bedrooms} Bed / $bathText")
-            if (orderedAddons.isNotEmpty()) {
-                add("Add-Ons: ${orderedAddons.joinToString(", ")}")
+            if (input.serviceType.isWalkthrough) {
+                add("Meeting: Free 1-Hour Walkthrough (Bi-Weekly Ballpark: ~$$ongoingBiweekly)")
+            } else {
+                add("Quoted Rate: $$total (Est. $hoursDisplay hrs)")
+            }
+            add("Home Specs: ${input.stories.title}, ${input.bedrooms} Bed / $bathText")
+            if (!input.serviceType.isWalkthrough && orderedAddons.isNotEmpty()) {
+                add("Extra Tasks: ${orderedAddons.joinToString(", ")}")
             }
             if (entryNotes.isNotEmpty()) {
-                add("Access / Notes: $entryNotes")
+                add("Notes: $entryNotes")
             }
             if (input.serviceType == ServiceType.DEEP) {
                 add("Follow-Up Bi-Weekly Rate: $$ongoingBiweekly/visit")
@@ -399,8 +559,8 @@ object QuoteCalculator {
 
         val startLabel = formatTime12Hour(startCal.get(Calendar.HOUR_OF_DAY), startCal.get(Calendar.MINUTE))
         val endLabel = formatTime12Hour(endCal.get(Calendar.HOUR_OF_DAY), endCal.get(Calendar.MINUTE))
-        val blockHrs = String.format(Locale.US, "%.1f", durationMins / 60.0)
-        val timeWindowLabel = "$startLabel – $endLabel ($blockHrs hr block)"
+        val blockHrs = if (durationMins == 60) "1 hr" else "${String.format(Locale.US, "%.1f", durationMins / 60.0)} hr"
+        val timeWindowLabel = "$startLabel – $endLabel ($blockHrs block)"
 
         val gcalDates = "${formatGCalTimestamp(startCal)}/${formatGCalTimestamp(endCal)}"
         val webUrlBuilder = StringBuilder("https://calendar.google.com/calendar/render?action=TEMPLATE")
